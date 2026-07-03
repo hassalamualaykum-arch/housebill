@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14302B">
+<title>HouseBill — Gastos de la casa</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.2/sql-wasm.js"></script>
+<style>
+:root{
+  --ink:#14302B;        /* verde libreta de cuentas */
+  --ink-soft:#3D5A52;
+  --paper:#F2F4F3;
+  --card:#FFFFFF;
+  --money:#C98A1B;      /* ámbar */
+  --danger:#B3402E;
+  --line:#D8DEDC;
+  --radius:14px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  background:var(--paper);color:var(--ink);
+  font-size:16px;line-height:1.45;
+  -webkit-tap-highlight-color:transparent;
+}
+.num{font-variant-numeric:tabular-nums}
+.hidden{display:none!important}
+
+/* ---------- Login ---------- */
+#viewLogin{
+  min-height:100dvh;display:flex;flex-direction:column;justify-content:center;
+  padding:24px;background:var(--ink);color:#EAF0EE;
+}
+#viewLogin .logo{font-size:40px;letter-spacing:-1px;font-weight:800}
+#viewLogin .logo span{color:var(--money)}
+#viewLogin p.tag{color:#9FB5AE;margin:6px 0 32px}
+#viewLogin form{display:flex;flex-direction:column;gap:14px}
+#viewLogin input{
+  background:#1D3A34;border:1px solid #2C4A43;color:#fff;
+}
+#viewLogin input::placeholder{color:#7E948D}
+#loginError{color:#F1A08D;min-height:22px;font-size:14px}
+
+/* ---------- Inputs / botones ---------- */
+input,select,button{font:inherit;border-radius:var(--radius);width:100%}
+input,select{
+  padding:14px 16px;border:1px solid var(--line);background:var(--card);
+  color:var(--ink);appearance:none;
+}
+input:focus,select:focus,button:focus-visible{outline:3px solid var(--money);outline-offset:1px}
+label{display:block;font-size:13px;font-weight:600;color:var(--ink-soft);margin:0 0 6px 4px}
+.field{margin-bottom:14px}
+button{
+  padding:15px 16px;border:0;background:var(--ink);color:#fff;
+  font-weight:700;cursor:pointer;
+}
+button.money{background:var(--money);color:#2A1C02}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button.small{width:auto;padding:8px 14px;font-size:14px;border-radius:10px}
+button.danger{background:var(--danger)}
+button:active{transform:scale(.98)}
+
+/* ---------- App shell ---------- */
+header.app{
+  background:var(--ink);color:#fff;padding:14px 18px calc(14px);
+  padding-top:calc(14px + env(safe-area-inset-top));
+  display:flex;align-items:center;justify-content:space-between;
+  position:sticky;top:0;z-index:5;
+}
+header.app h1{font-size:18px;font-weight:800}
+header.app h1 span{color:var(--money)}
+header.app .who{font-size:13px;color:#9FB5AE;display:flex;align-items:center;gap:10px}
+main{padding:18px 16px 96px;max-width:560px;margin:0 auto}
+h2{font-size:15px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink-soft);margin:22px 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+
+/* ---------- Tabs inferiores ---------- */
+nav.tabs{
+  position:fixed;bottom:0;left:0;right:0;z-index:5;
+  background:var(--card);border-top:1px solid var(--line);
+  display:grid;grid-template-columns:repeat(3,1fr);
+  padding-bottom:env(safe-area-inset-bottom);
+}
+nav.tabs button{
+  background:none;color:var(--ink-soft);border-radius:0;
+  padding:12px 4px 10px;font-size:12px;font-weight:600;
+  display:flex;flex-direction:column;align-items:center;gap:3px;
+}
+nav.tabs button svg{width:22px;height:22px}
+nav.tabs button.active{color:var(--ink)}
+nav.tabs button.active svg{stroke:var(--money)}
+
+/* ---------- Lista de gastos ---------- */
+ul.exp{list-style:none}
+ul.exp li{
+  background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  padding:12px 14px;margin-bottom:8px;display:flex;align-items:center;gap:12px;
+}
+ul.exp .info{flex:1;min-width:0}
+ul.exp .cat{font-size:12px;font-weight:700;color:var(--money);text-transform:uppercase;letter-spacing:.05em}
+ul.exp .concept{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ul.exp .date{font-size:12px;color:var(--ink-soft)}
+ul.exp .amt{font-weight:800;font-size:17px;white-space:nowrap}
+ul.exp .del{width:auto;background:none;color:var(--danger);padding:6px;font-size:18px;line-height:1}
+
+/* ---------- Recibo (total de consulta) ---------- */
+.receipt{
+  background:var(--card);border-radius:var(--radius) var(--radius) 0 0;
+  border:1px solid var(--line);border-bottom:0;
+  padding:20px 18px 26px;text-align:center;position:relative;
+  margin-bottom:22px;
+}
+.receipt::after{
+  content:"";position:absolute;left:0;right:0;bottom:-11px;height:12px;
+  background:
+    linear-gradient(-45deg,transparent 70%,var(--card) 71%) 0 0/12px 12px repeat-x,
+    linear-gradient(45deg,transparent 70%,var(--card) 71%) 6px 0/12px 12px repeat-x;
+  filter:drop-shadow(0 1px 0 var(--line));
+}
+.receipt .lbl{font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--ink-soft)}
+.receipt .total{font-size:40px;font-weight:800;letter-spacing:-1px;margin:4px 0}
+.receipt .total small{font-size:18px;color:var(--money);vertical-align:super}
+.receipt .count{font-size:13px;color:var(--ink-soft)}
+
+/* ---------- Usuarios ---------- */
+ul.users{list-style:none}
+ul.users li{
+  background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  padding:12px 14px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:10px;
+}
+.toast{
+  position:fixed;left:50%;bottom:88px;transform:translateX(-50%);
+  background:var(--ink);color:#fff;padding:10px 18px;border-radius:999px;
+  font-size:14px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:10;max-width:90%;
+}
+.toast.show{opacity:1}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- ============ LOGIN ============ -->
+<section id="viewLogin">
+  <div class="logo">House<span>Bill</span></div>
+  <p class="tag">Control de gastos de la casa</p>
+  <form id="loginForm">
+    <input id="loginUser" placeholder="Usuario" autocomplete="username" required>
+    <input id="loginPass" type="password" placeholder="Contraseña" autocomplete="current-password" required>
+    <div id="loginError"></div>
+    <button class="money" type="submit">Entrar</button>
+  </form>
+</section>
+
+<!-- ============ APP ============ -->
+<div id="app" class="hidden">
+  <header class="app">
+    <h1>House<span>Bill</span></h1>
+    <div class="who"><span id="whoName"></span>
+      <button class="small ghost" id="btnLogout" style="color:#fff;border-color:#2C4A43">Salir</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ---- Vista Gastos ---- -->
+    <section id="tabGastos">
+      <h2>Registrar gasto</h2>
+      <div class="card">
+        <form id="expForm">
+          <div class="field">
+            <label for="expCat">Categoría</label>
+            <select id="expCat" required></select>
+          </div>
+          <div id="newCatWrap" class="field hidden">
+            <label for="newCat">Nueva categoría</label>
+            <input id="newCat" placeholder="Ej. Pago internet">
+          </div>
+          <div class="field">
+            <label for="expConcept">Concepto</label>
+            <input id="expConcept" placeholder="Ej. Renta de julio" required>
+          </div>
+          <div class="row2">
+            <div class="field">
+              <label for="expDate">Fecha</label>
+              <input id="expDate" type="date" required>
+            </div>
+            <div class="field">
+              <label for="expAmt">Monto</label>
+              <input id="expAmt" type="number" step="0.01" min="0.01" inputmode="decimal" placeholder="0.00" required>
+            </div>
+          </div>
+          <button class="money" type="submit">Guardar gasto</button>
+        </form>
+      </div>
+      <h2>Últimos gastos</h2>
+      <ul class="exp" id="recentList"></ul>
+    </section>
+
+    <!-- ---- Vista Consulta ---- -->
+    <section id="tabConsulta" class="hidden">
+      <h2>Consultar por fecha</h2>
+      <div class="card" style="margin-bottom:22px">
+        <div class="row2">
+          <div class="field">
+            <label for="qYear">Año</label>
+            <select id="qYear"></select>
+          </div>
+          <div class="field">
+            <label for="qMonth">Mes</label>
+            <select id="qMonth">
+              <option value="">Todo el año</option>
+              <option value="01">Enero</option><option value="02">Febrero</option>
+              <option value="03">Marzo</option><option value="04">Abril</option>
+              <option value="05">Mayo</option><option value="06">Junio</option>
+              <option value="07">Julio</option><option value="08">Agosto</option>
+              <option value="09">Septiembre</option><option value="10">Octubre</option>
+              <option value="11">Noviembre</option><option value="12">Diciembre</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="receipt">
+        <div class="lbl" id="qLabel">Total</div>
+        <div class="total num"><small>$</small><span id="qTotal">0.00</span></div>
+        <div class="count" id="qCount">0 gastos</div>
+      </div>
+      <ul class="exp" id="qList"></ul>
+    </section>
+
+    <!-- ---- Vista Usuarios ---- -->
+    <section id="tabUsuarios" class="hidden">
+      <h2>Agregar usuario</h2>
+      <div class="card">
+        <form id="userForm">
+          <div class="field">
+            <label for="uName">Usuario</label>
+            <input id="uName" autocomplete="off" required>
+          </div>
+          <div class="field">
+            <label for="uPass">Contraseña</label>
+            <input id="uPass" type="password" required>
+          </div>
+          <button type="submit">Crear usuario</button>
+        </form>
+      </div>
+      <h2>Usuarios registrados</h2>
+      <ul class="users" id="userList"></ul>
+    </section>
+  </main>
+
+  <nav class="tabs">
+    <button data-tab="tabGastos" class="active">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+      Gastos
+    </button>
+    <button data-tab="tabConsulta">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4-4"/></svg>
+      Consulta
+    </button>
+    <button data-tab="tabUsuarios">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>
+      Usuarios
+    </button>
+  </nav>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================= SQLite (sql.js) + carpeta raíz "HouseBill" ================= */
+let db = null, currentUser = null, dirHandle = null, fileHandle = null;
+const DB_FILE = "houseBill.db";
+const fmt = n => Number(n).toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2});
+const $ = id => document.getElementById(id);
+
+function toast(msg){
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove("show"), 2200);
+}
+
+async function getStorage(){
+  // Carpeta raíz "HouseBill" dentro del almacenamiento privado del navegador (OPFS)
+  const root = await navigator.storage.getDirectory();
+  dirHandle = await root.getDirectoryHandle("HouseBill", {create:true});
+  fileHandle = await dirHandle.getFileHandle(DB_FILE, {create:true});
+}
+
+async function loadBytes(){
+  const f = await fileHandle.getFile();
+  if (f.size === 0) return null;
+  return new Uint8Array(await f.arrayBuffer());
+}
+
+async function saveDB(){
+  const data = db.export();
+  const w = await fileHandle.createWritable();
+  await w.write(data); await w.close();
+}
+
+function createSchema(){
+  db.run(`
+    CREATE TABLE IF NOT EXISTS users(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT UNIQUE NOT NULL,
+      password TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS categories(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT UNIQUE NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS expenses(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      category_id INTEGER NOT NULL REFERENCES categories(id),
+      concept TEXT NOT NULL,
+      date TEXT NOT NULL,           -- YYYY-MM-DD
+      amount REAL NOT NULL,
+      created_by INTEGER REFERENCES users(id)
+    );
+  `);
+  db.run("INSERT INTO users(username,password) VALUES('admin','12345')");
+  const cats = ["Renta","Luz","Agua","Gas","Internet","Comida","Otro"];
+  cats.forEach(c => db.run("INSERT INTO categories(name) VALUES(?)",[c]));
+}
+
+async function init(){
+  try{
+    await getStorage();
+    const SQL = await initSqlJs({
+      locateFile: f => "https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.2/" + f
+    });
+    const bytes = await loadBytes();
+    if (bytes){ db = new SQL.Database(bytes); }
+    else { db = new SQL.Database(); createSchema(); await saveDB(); }
+    if (navigator.storage.persist) navigator.storage.persist();
+  }catch(e){
+    $("loginError").textContent = "Error al iniciar la base de datos: " + e.message;
+  }
+}
+const ready = init();
+
+function q(sql, params=[]){
+  const res = db.exec(sql, params);
+  if (!res.length) return [];
+  const {columns, values} = res[0];
+  return values.map(row => Object.fromEntries(row.map((v,i)=>[columns[i],v])));
+}
+
+/* ================= Login ================= */
+$("loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  await ready;
+  if (!db) return;
+  const u = $("loginUser").value.trim(), p = $("loginPass").value;
+  const rows = q("SELECT id,username FROM users WHERE username=? AND password=?", [u,p]);
+  if (!rows.length){ $("loginError").textContent = "Usuario o contraseña incorrectos"; return; }
+  currentUser = rows[0];
+  $("whoName").textContent = currentUser.username;
+  $("viewLogin").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  $("expDate").value = new Date().toISOString().slice(0,10);
+  refreshCats(); refreshRecent(); refreshYears(); refreshUsers(); runQuery();
+});
+
+$("btnLogout").addEventListener("click", () => {
+  currentUser = null;
+  $("app").classList.add("hidden");
+  $("viewLogin").classList.remove("hidden");
+  $("loginPass").value = ""; $("loginError").textContent = "";
+});
+
+/* ================= Tabs ================= */
+document.querySelectorAll("nav.tabs button").forEach(b => {
+  b.addEventListener("click", () => {
+    document.querySelectorAll("nav.tabs button").forEach(x=>x.classList.remove("active"));
+    b.classList.add("active");
+    ["tabGastos","tabConsulta","tabUsuarios"].forEach(id => $(id).classList.add("hidden"));
+    $(b.dataset.tab).classList.remove("hidden");
+    if (b.dataset.tab === "tabConsulta") runQuery();
+  });
+});
+
+/* ================= Gastos ================= */
+function refreshCats(){
+  const cats = q("SELECT id,name FROM categories ORDER BY name");
+  $("expCat").innerHTML =
+    cats.map(c=>`<option value="${c.id}">${c.name}</option>`).join("") +
+    `<option value="__new">+ Agregar categoría…</option>`;
+  $("newCatWrap").classList.add("hidden");
+}
+$("expCat").addEventListener("change", e => {
+  $("newCatWrap").classList.toggle("hidden", e.target.value !== "__new");
+});
+
+function expItem(r, allowDelete){
+  return `<li>
+    <div class="info">
+      <div class="cat">${r.cat}</div>
+      <div class="concept">${r.concept}</div>
+      <div class="date num">${r.date}</div>
+    </div>
+    <div class="amt num">$${fmt(r.amount)}</div>
+    ${allowDelete?`<button class="del" data-id="${r.id}" aria-label="Borrar">×</button>`:""}
+  </li>`;
+}
+
+function refreshRecent(){
+  const rows = q(`SELECT e.id,e.concept,e.date,e.amount,c.name AS cat
+                  FROM expenses e JOIN categories c ON c.id=e.category_id
+                  ORDER BY e.date DESC, e.id DESC LIMIT 10`);
+  $("recentList").innerHTML = rows.length
+    ? rows.map(r=>expItem(r,true)).join("")
+    : `<li style="justify-content:center;color:var(--ink-soft)">Aún no hay gastos. Registra el primero arriba.</li>`;
+}
+
+$("recentList").addEventListener("click", async e => {
+  const btn = e.target.closest(".del"); if(!btn) return;
+  if (!confirm("¿Borrar este gasto?")) return;
+  db.run("DELETE FROM expenses WHERE id=?",[btn.dataset.id]);
+  await saveDB(); refreshRecent(); toast("Gasto borrado");
+});
+
+$("expForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  let catId = $("expCat").value;
+  if (catId === "__new"){
+    const name = $("newCat").value.trim();
+    if (!name){ toast("Escribe el nombre de la categoría"); return; }
+    try{ db.run("INSERT INTO categories(name) VALUES(?)",[name]); }
+    catch{ toast("Esa categoría ya existe"); return; }
+    catId = q("SELECT id FROM categories WHERE name=?",[name])[0].id;
+  }
+  db.run("INSERT INTO expenses(category_id,concept,date,amount,created_by) VALUES(?,?,?,?,?)",
+    [catId, $("expConcept").value.trim(), $("expDate").value, parseFloat($("expAmt").value), currentUser.id]);
+  await saveDB();
+  $("expConcept").value=""; $("expAmt").value=""; $("newCat").value="";
+  refreshCats(); refreshRecent(); refreshYears();
+  toast("Gasto guardado ✓");
+});
+
+/* ================= Consulta ================= */
+function refreshYears(){
+  const yNow = new Date().getFullYear();
+  const rows = q("SELECT DISTINCT substr(date,1,4) AS y FROM expenses ORDER BY y DESC");
+  const years = new Set(rows.map(r=>r.y)); years.add(String(yNow));
+  const sel = $("qYear"), prev = sel.value;
+  sel.innerHTML = [...years].sort().reverse().map(y=>`<option>${y}</option>`).join("");
+  if ([...years].includes(prev)) sel.value = prev;
+}
+
+function runQuery(){
+  const y = $("qYear").value, m = $("qMonth").value;
+  const like = m ? `${y}-${m}-%` : `${y}-%`;
+  const rows = q(`SELECT e.id,e.concept,e.date,e.amount,c.name AS cat
+                  FROM expenses e JOIN categories c ON c.id=e.category_id
+                  WHERE e.date LIKE ? ORDER BY e.date DESC, e.id DESC`, [like]);
+  const total = rows.reduce((s,r)=>s+r.amount, 0);
+  const monthName = m ? $("qMonth").options[$("qMonth").selectedIndex].text : "";
+  $("qLabel").textContent = m ? `Total · ${monthName} ${y}` : `Total · Año ${y}`;
+  $("qTotal").textContent = fmt(total);
+  $("qCount").textContent = rows.length + (rows.length===1?" gasto":" gastos");
+  $("qList").innerHTML = rows.map(r=>expItem(r,false)).join("");
+}
+$("qYear").addEventListener("change", runQuery);
+$("qMonth").addEventListener("change", runQuery);
+
+/* ================= Usuarios ================= */
+function refreshUsers(){
+  const rows = q("SELECT id,username FROM users ORDER BY username");
+  $("userList").innerHTML = rows.map(u=>`
+    <li>
+      <strong>${u.username}</strong>
+      <span style="display:flex;gap:8px">
+        <button class="small ghost" data-act="pass" data-id="${u.id}" data-name="${u.username}">Cambiar contraseña</button>
+        ${u.username!=="admin"?`<button class="small danger" data-act="del" data-id="${u.id}">Borrar</button>`:""}
+      </span>
+    </li>`).join("");
+}
+
+$("userForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const name = $("uName").value.trim(), pass = $("uPass").value;
+  try{ db.run("INSERT INTO users(username,password) VALUES(?,?)",[name,pass]); }
+  catch{ toast("Ese usuario ya existe"); return; }
+  await saveDB(); $("uName").value=""; $("uPass").value="";
+  refreshUsers(); toast("Usuario creado ✓");
+});
+
+$("userList").addEventListener("click", async e => {
+  const btn = e.target.closest("button"); if(!btn) return;
+  if (btn.dataset.act === "pass"){
+    const np = prompt(`Nueva contraseña para "${btn.dataset.name}":`);
+    if (!np) return;
+    db.run("UPDATE users SET password=? WHERE id=?",[np, btn.dataset.id]);
+    await saveDB(); toast("Contraseña actualizada ✓");
+  } else if (btn.dataset.act === "del"){
+    if (!confirm("¿Borrar este usuario?")) return;
+    db.run("DELETE FROM users WHERE id=?",[btn.dataset.id]);
+    await saveDB(); refreshUsers(); toast("Usuario borrado");
+  }
+});
+
+/* ================= Service worker (PWA) ================= */
+if ("serviceWorker" in navigator){
+  navigator.serviceWorker.register("sw.js");
+}
+</script>
+</body>
+</html>
