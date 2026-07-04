@@ -1,4 +1,4 @@
-const CACHE = "housebill-v1";
+const CACHE = "housebill-v2";
 const ASSETS = [
   "./",
   "./index.html",

@@ -249,6 +249,20 @@ ul.users li{
       </div>
       <h2>Usuarios registrados</h2>
       <ul class="users" id="userList"></ul>
+
+      <h2>Respaldo de datos</h2>
+      <div class="card">
+        <p style="font-size:14px;color:var(--ink-soft);margin-bottom:12px">
+          Exporta la base de datos <strong>houseBill.db</strong> para respaldarla o
+          pasarla a otro dispositivo. Al importar, los datos actuales se
+          <strong>reemplazan</strong> por los del archivo.
+        </p>
+        <div class="row2">
+          <button type="button" id="btnExport">⬇ Exportar</button>
+          <button type="button" class="ghost" id="btnImport">⬆ Importar</button>
+        </div>
+        <input type="file" id="importFile" accept=".db,application/octet-stream" class="hidden">
+      </div>
     </section>
   </main>
 
@@ -272,7 +286,7 @@ ul.users li{
 
 <script>
 /* ================= SQLite (sql.js) + carpeta raíz "HouseBill" ================= */
-let db = null, currentUser = null, dirHandle = null, fileHandle = null;
+let db = null, SQLLib = null, currentUser = null, dirHandle = null, fileHandle = null;
 const DB_FILE = "houseBill.db";
 const fmt = n => Number(n).toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2});
 const $ = id => document.getElementById(id);
@@ -329,12 +343,12 @@ function createSchema(){
 async function init(){
   try{
     await getStorage();
-    const SQL = await initSqlJs({
+    SQLLib = await initSqlJs({
       locateFile: f => "https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.2/" + f
     });
     const bytes = await loadBytes();
-    if (bytes){ db = new SQL.Database(bytes); }
-    else { db = new SQL.Database(); createSchema(); await saveDB(); }
+    if (bytes){ db = new SQLLib.Database(bytes); }
+    else { db = new SQLLib.Database(); createSchema(); await saveDB(); }
     if (navigator.storage.persist) navigator.storage.persist();
   }catch(e){
     $("loginError").textContent = "Error al iniciar la base de datos: " + e.message;
@@ -500,6 +514,54 @@ $("userList").addEventListener("click", async e => {
     if (!confirm("¿Borrar este usuario?")) return;
     db.run("DELETE FROM users WHERE id=?",[btn.dataset.id]);
     await saveDB(); refreshUsers(); toast("Usuario borrado");
+  }
+});
+
+/* ================= Respaldo: Exportar / Importar ================= */
+$("btnExport").addEventListener("click", () => {
+  const data = db.export();
+  const blob = new Blob([data], {type:"application/octet-stream"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "houseBill-" + new Date().toISOString().slice(0,10) + ".db";
+  a.click();
+  URL.revokeObjectURL(a.href);
+  toast("Base de datos exportada ✓");
+});
+
+$("btnImport").addEventListener("click", () => $("importFile").click());
+
+$("importFile").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  e.target.value = ""; // permite re-seleccionar el mismo archivo
+  if (!file) return;
+
+  const ok = confirm(
+    "⚠️ ¿Estás seguro de importar estos datos?\n\n" +
+    "La base de datos actual de este dispositivo se REEMPLAZARÁ " +
+    "por completo con la del archivo \"" + file.name + "\".\n\n" +
+    "Esta acción no se puede deshacer."
+  );
+  if (!ok){ toast("Importación cancelada"); return; }
+
+  try{
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    // Validar que sea un archivo SQLite real
+    const header = new TextDecoder().decode(bytes.slice(0,15));
+    if (header !== "SQLite format 3") throw new Error("El archivo no es una base de datos SQLite válida");
+
+    const newDb = new SQLLib.Database(bytes);
+    // Validar que tenga las tablas de HouseBill
+    const t = newDb.exec("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('users','categories','expenses')");
+    if (!t.length || t[0].values.length < 3) throw new Error("El archivo no contiene las tablas de HouseBill");
+
+    db.close();
+    db = newDb;
+    await saveDB();
+    refreshCats(); refreshRecent(); refreshYears(); refreshUsers(); runQuery();
+    toast("Datos importados correctamente ✓");
+  }catch(err){
+    alert("No se pudo importar: " + err.message);
   }
 });
 
